@@ -11,10 +11,25 @@ from app.scrapers.login_ums import (
 )
 from app.utilities.clean_str_regex import regex_replace_str
 
+ACTIVE_SESSION_COOKIE = None
+
+
+def get_active_cookie() -> str:
+    global ACTIVE_SESSION_COOKIE
+    if ACTIVE_SESSION_COOKIE:
+        return ACTIVE_SESSION_COOKIE
+    from app.Config import settings
+    return getattr(settings, "ACTIVE_SESSION_COOKIE", "") or ""
+
+
+def set_active_cookie(cookie: str):
+    global ACTIVE_SESSION_COOKIE
+    ACTIVE_SESSION_COOKIE = cookie
+
 
 async def get_user_details(user: user_schema.UserRequests):
     async with aiohttp.ClientSession() as session:
-        headers = constant.USER_AGENT_JSON
+        headers = dict(constant.USER_AGENT_JSON)
         headers["Cookie"] = user.cookie
         resp = await session.post(
             constant.UMS_STUDENT_BASIC_INFO_URL,
@@ -35,13 +50,17 @@ async def get_user_details(user: user_schema.UserRequests):
         new_user["roll_number"] = obj["RollNumber"]
 
         #! GET USER PHONE NUMBER
-        resp = await session.post(
-            constant.UMS_STUDENT_PHONE_NUMBER_URL,
-            headers=headers,
-            data=json.dumps({}),
-        )
-        rs_json = await resp.json()
-        new_user["phone"] = rs_json["d"]
+        try:
+            resp = await session.post(
+                constant.UMS_STUDENT_PHONE_NUMBER_URL,
+                headers=headers,
+                data=json.dumps({}),
+            )
+            rs_json = await resp.json()
+            new_user["phone"] = rs_json.get("d") or ""
+        except Exception:
+            new_user["phone"] = ""
+            
         return new_user
 
 
@@ -53,6 +72,8 @@ async def get_user_details(user: user_schema.UserRequests):
 
 
 async def dependency_verify_cookie_ums_home(user: user_schema.UserRequests):
+    if not user.cookie:
+        user.cookie = get_active_cookie()
     if user.cookie:
         user.cookie = format_cookie(user.cookie)
     is_auth = await check_auth_status_ums_home(user.cookie)

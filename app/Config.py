@@ -13,8 +13,9 @@ class Settings(BaseSettings):
     LPU_LIVE_TOKEN: Optional[str] = None
     REG_NO: Optional[str] = None
     PASSWORD: Optional[str] = None
+    ACTIVE_SESSION_COOKIE: Optional[str] = None
 
-    model_config = SettingsConfigDict(env_file=".env")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 settings = Settings()

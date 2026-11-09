@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from app.utilities.getUptime import getUptime
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers.v1 import (
@@ -9,6 +9,7 @@ from app.routers.v1 import (
     misc_router,
     hostel_router,
     placement_portal_router,
+    auth_router,
 )
 from mangum import Mangum
 import time
@@ -36,11 +37,15 @@ app.add_middleware(
 )
 
 
+@app.get("/")
+async def root():
+    return RedirectResponse(url="/login")
+
+
 @app.get("/health")
 async def health_route(req: Request):
     """
     Health Route : Returns App details.
-
     """
     return JSONResponse(
         {
@@ -53,6 +58,7 @@ async def health_route(req: Request):
     )
 
 
+app.include_router(auth_router.router)
 app.include_router(user_router.router)
 app.include_router(time_table_router.router)
 app.include_router(announcement_router.router)
