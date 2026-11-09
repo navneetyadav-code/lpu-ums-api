@@ -3,6 +3,7 @@ from app.constants import constant
 import aiohttp
 import json
 from app.scrapers.login_ums import (
+    format_cookie,
     check_auth_status_ums_home,
     login_using_reg_no_ums_home,
     check_auth_status_placement_portal,
@@ -52,6 +53,8 @@ async def get_user_details(user: user_schema.UserRequests):
 
 
 async def dependency_verify_cookie_ums_home(user: user_schema.UserRequests):
+    if user.cookie:
+        user.cookie = format_cookie(user.cookie)
     is_auth = await check_auth_status_ums_home(user.cookie)
     if not is_auth:
         user.cookie = await login_using_reg_no_ums_home(user)

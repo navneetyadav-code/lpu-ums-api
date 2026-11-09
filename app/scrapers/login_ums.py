@@ -144,22 +144,40 @@ async def placement_login(user: UserLogin):
                 raise error_status.CREDENTIALS_NOT_VALID
 
 
+def format_cookie(cookie: str) -> str:
+    if not cookie:
+        return ""
+    if "_ga_B0Z6G6GCD8=" in cookie and "ASP.NET_SessionId=" in cookie:
+        return cookie
+    raw = (
+        cookie.replace("ASP.NET_SessionId=", "")
+        .replace("_ga_B0Z6G6GCD8=", "")
+        .strip("; ")
+    )
+    return f"_ga_B0Z6G6GCD8={raw}; ASP.NET_SessionId={raw}"
+
+
 async def check_auth_status_ums_home(cookie) -> bool:
+    if not cookie:
+        return False
+    cookie = format_cookie(cookie)
     async with aiohttp.ClientSession() as session:
-        headers = constant.USER_AGENT_JSON
+        headers = dict(constant.USER_AGENT_JSON)
         headers["Cookie"] = cookie
-        resp = await session.post(
-            constant.UMS_STUDENT_PHONE_NUMBER_URL,
-            headers=headers,
-            data=json.dumps({}),
-        )
-        rs_json = await resp.json()
-        await session.close()
-        if rs_json.get("d", {}) is None:
+        try:
+            resp = await session.post(
+                constant.UMS_STUDENT_BASIC_INFO_URL,
+                headers=headers,
+                data=json.dumps({}),
+            )
+            rs_json = await resp.json()
+            await session.close()
+            if not rs_json.get("d"):
+                return False
+            return True
+        except Exception:
+            await session.close()
             return False
-        return True
-
-
 async def check_auth_status_placement_portal(cookie) -> bool:
     async with aiohttp.ClientSession() as session:
         headers = constant.USER_AGENT_FORM_URL_ENCODED
