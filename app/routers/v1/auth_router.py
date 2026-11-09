@@ -3,7 +3,7 @@ import re
 import time
 from fastapi import APIRouter, status
 from fastapi.responses import HTMLResponse, JSONResponse
-from playwright.async_api import async_playwright
+from pydantic import BaseModel
 from app.Config import settings
 from app.services import get_active_cookie, set_active_cookie, format_cookie
 from app.scrapers.login_ums import check_auth_status_ums_home
@@ -11,6 +11,9 @@ from app.scrapers.login_ums import check_auth_status_ums_home
 router = APIRouter(tags=["Authentication & Web Login"])
 
 LOGIN_IN_PROGRESS = False
+
+class ManualCookieRequest(BaseModel):
+    cookie: str
 
 HTML_PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -22,7 +25,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <style>
         :root {
             --bg: #090d16;
-            --card-bg: rgba(18, 24, 38, 0.85);
+            --card-bg: rgba(18, 24, 38, 0.88);
             --border: rgba(255, 255, 255, 0.08);
             --primary: #3b82f6;
             --primary-glow: rgba(59, 130, 246, 0.35);
@@ -70,7 +73,7 @@ HTML_PAGE = """<!DOCTYPE html>
 
         .header {
             text-align: center;
-            margin-bottom: 28px;
+            margin-bottom: 26px;
         }
 
         .badge {
@@ -107,8 +110,8 @@ HTML_PAGE = """<!DOCTYPE html>
             background: rgba(15, 23, 42, 0.6);
             border: 1px solid var(--border);
             border-radius: 14px;
-            padding: 20px;
-            margin-bottom: 24px;
+            padding: 18px 20px;
+            margin-bottom: 22px;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -192,6 +195,58 @@ HTML_PAGE = """<!DOCTYPE html>
             transform: none;
         }
 
+        .divider {
+            display: flex;
+            align-items: center;
+            text-align: center;
+            margin: 20px 0;
+            color: var(--text-muted);
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .divider::before, .divider::after {
+            content: '';
+            flex: 1;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .divider span {
+            padding: 0 12px;
+        }
+
+        .manual-box {
+            background: rgba(15, 23, 42, 0.4);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 20px;
+        }
+
+        .manual-input-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 8px;
+        }
+
+        .input-text {
+            flex: 1;
+            background: #0d1117;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 14px;
+            color: #fff;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+            outline: none;
+        }
+
+        .input-text:focus {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+        }
+
         .actions {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -220,7 +275,7 @@ HTML_PAGE = """<!DOCTYPE html>
             border-radius: 14px;
             padding: 18px;
             display: none;
-            max-height: 380px;
+            max-height: 420px;
             overflow-y: auto;
             animation: fadeIn 0.3s;
         }
@@ -288,7 +343,7 @@ HTML_PAGE = """<!DOCTYPE html>
             </div>
             <h1>UMS Live Authenticator</h1>
             <p class="subtitle">
-                Opens the official UMS window to complete the Cloudflare Turnstile verification. As soon as you log in, your active session cookie is captured automatically.
+                Opens an interactive Chrome window to solve Cloudflare Turnstile. As soon as you log in, your session cookie is captured automatically.
             </p>
         </div>
 
@@ -306,6 +361,18 @@ HTML_PAGE = """<!DOCTYPE html>
         <button class="btn btn-primary" id="launchBtn" onclick="launchLogin()">
             <span>🚀</span> Launch UMS Login Window
         </button>
+
+        <div class="divider">
+            <span>or paste cookie manually</span>
+        </div>
+
+        <div class="manual-box">
+            <label style="font-size: 12px; color: var(--text-muted);">Paste Session Cookie (from DevTools _ga_B0Z6G6GCD8 or ASP.NET_SessionId):</label>
+            <div class="manual-input-group">
+                <input type="text" id="manualCookieInput" class="input-text" placeholder="e.g. gkv4aar3mapgmhxgygjtgabo">
+                <button class="btn btn-secondary" onclick="saveManualCookie()" style="padding: 10px 16px;">Save & Test</button>
+            </div>
+        </div>
 
         <div class="actions" id="actionButtons" style="display: none;">
             <button class="btn btn-secondary" onclick="loadAttendance()">📊 View Attendance</button>
@@ -336,7 +403,7 @@ HTML_PAGE = """<!DOCTYPE html>
                 if (data.authenticated) {
                     dot.className = 'status-indicator active';
                     title.textContent = 'Authenticated & Ready';
-                    desc.textContent = 'Active Cookie: ' + data.cookie.substring(0, 15) + '...';
+                    desc.textContent = 'Active Cookie: ' + data.cookie.substring(0, 16) + '...';
                     actions.style.display = 'grid';
                     document.getElementById('launchBtn').textContent = '🔄 Re-authenticate in Chrome';
                 } else if (data.in_progress) {
@@ -361,10 +428,10 @@ HTML_PAGE = """<!DOCTYPE html>
             const desc = document.getElementById('statusDesc');
 
             btn.disabled = true;
-            btn.innerHTML = '<span>⏳</span> Chrome is open... Please log in!';
+            btn.innerHTML = '<span>⏳</span> Chrome is open... Please log in in the window!';
             dot.className = 'status-indicator loading';
             title.textContent = 'Login Window Active';
-            desc.textContent = 'Please solve the Turnstile checkbox & click Login in the popup!';
+            desc.textContent = 'A Chrome window opened. Solve Turnstile checkbox & click Login!';
 
             try {
                 const res = await fetch('/api/v1/auth/launch-login', { method: 'POST' });
@@ -394,6 +461,46 @@ HTML_PAGE = """<!DOCTYPE html>
             }
         }
 
+        async function saveManualCookie() {
+            const input = document.getElementById('manualCookieInput');
+            const val = input.value.trim();
+            if (!val) {
+                alert('Please enter a cookie value.');
+                return;
+            }
+
+            const dot = document.getElementById('statusDot');
+            const title = document.getElementById('statusTitle');
+            const desc = document.getElementById('statusDesc');
+
+            title.textContent = 'Verifying cookie...';
+            desc.textContent = 'Checking against UMS servers...';
+            dot.className = 'status-indicator loading';
+
+            try {
+                const res = await fetch('/api/v1/auth/set-cookie', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cookie: val })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    dot.className = 'status-indicator active';
+                    title.textContent = 'Cookie Verified!';
+                    desc.textContent = 'Active Cookie: ' + val.substring(0, 16) + '...';
+                    document.getElementById('actionButtons').style.display = 'grid';
+                    loadAttendance();
+                } else {
+                    dot.className = 'status-indicator';
+                    title.textContent = 'Cookie Verification Failed';
+                    desc.textContent = data.message || 'Cookie was rejected by UMS.';
+                }
+            } catch (err) {
+                alert('Error verifying cookie: ' + err.message);
+            }
+        }
+
         async function loadAttendance() {
             const box = document.getElementById('outputBox');
             const content = document.getElementById('outputContent');
@@ -412,11 +519,11 @@ HTML_PAGE = """<!DOCTYPE html>
                 const data = await res.json();
 
                 if (!res.ok) {
-                    content.innerHTML = `<p style="color:#f87171;">Error: ${data.detail || 'Could not fetch'}</p>`;
+                    content.innerHTML = `<p style="color:#f87171;">Error: ${data.detail || 'Could not fetch attendance.'}</p>`;
                     return;
                 }
 
-                let totalAgg = data.attendance_details ? data.attendance_details.total_agg_attendance : 'N/A';
+                let totalAgg = data.attendance_details ? data.attendance_details.total_agg_attendance : (data.total_agg_attendance || 'N/A');
                 let html = `
                     <div style="margin-bottom: 14px; font-weight: 700; font-size: 16px; color: #34d399;">
                         Total Aggregate Attendance: ${totalAgg}%
@@ -433,7 +540,7 @@ HTML_PAGE = """<!DOCTYPE html>
                         <tbody>
                 `;
 
-                data.summary.forEach(s => {
+                (data.summary || []).forEach(s => {
                     const pct = parseInt(s.agg_attendance) || 0;
                     let badgeClass = 'pct-green';
                     if (pct < 75) badgeClass = 'pct-red';
@@ -451,8 +558,8 @@ HTML_PAGE = """<!DOCTYPE html>
 
                 html += '</tbody></table>';
                 content.innerHTML = html;
-            } catch (e) {
-                content.innerHTML = `<p style="color:#f87171;">Failed: ${e.message}</p>`;
+            } catch (err) {
+                content.innerHTML = `<p style="color:#f87171;">Failed to fetch: ${err.message}</p>`;
             }
         }
 
@@ -474,7 +581,7 @@ HTML_PAGE = """<!DOCTYPE html>
                 const data = await res.json();
 
                 if (!res.ok) {
-                    content.innerHTML = `<p style="color:#f87171;">Error: ${data.detail || 'Could not load'}</p>`;
+                    content.innerHTML = `<p style="color:#f87171;">Error: ${data.detail || 'Could not load profile.'}</p>`;
                     return;
                 }
 
@@ -513,9 +620,84 @@ def update_env_file(cookie: str):
     except Exception as e:
         print(f"Could not update .env: {e}")
 
+def _run_sync_login_worker() -> dict:
+    from playwright.sync_api import sync_playwright
+    captured_cookie = None
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                channel="chrome",
+                headless=False,
+                args=["--window-size=1120,860", "--window-position=140,80"]
+            )
+            context = browser.new_context(viewport={"width": 1080, "height": 800})
+            page = context.new_page()
+
+            try:
+                page.goto("https://ums.lpu.in/lpuums/", wait_until="domcontentloaded", timeout=30000)
+            except Exception:
+                pass
+
+            # Pre-fill registration number and password if available in settings
+            try:
+                if settings.REG_NO:
+                    page.wait_for_selector("input#txtU", timeout=4000)
+                    page.fill("input#txtU", str(settings.REG_NO))
+                if settings.PASSWORD:
+                    pwd_el = page.query_selector("input[type='password']")
+                    if pwd_el:
+                        pwd_el.fill(str(settings.PASSWORD))
+            except Exception:
+                pass
+
+            start_time = time.time()
+            # Wait up to 300 seconds for user to solve Turnstile and log in
+            while time.time() - start_time < 300:
+                if page.is_closed():
+                    break
+
+                try:
+                    current_url = page.url.lower()
+                except Exception:
+                    break
+
+                # Login is complete once redirected to StudentDashboard or any internal page
+                if "studentdashboard" in current_url:
+                    time.sleep(1.5)
+                    cookies = context.cookies()
+                    for c in cookies:
+                        if c.get("name") in ("_ga_B0Z6G6GCD8", "ASP.NET_SessionId"):
+                            val = c.get("value", "")
+                            if len(val) >= 20 and not val.startswith("GS2."):
+                                captured_cookie = val
+                                break
+                    if captured_cookie:
+                        break
+
+                time.sleep(0.5)
+
+            try:
+                browser.close()
+            except Exception:
+                pass
+
+        if captured_cookie:
+            set_active_cookie(captured_cookie)
+            update_env_file(captured_cookie)
+            return {"success": True, "cookie": captured_cookie}
+        else:
+            return {
+                "success": False,
+                "message": "Login was cancelled or the browser window was closed before landing on Student Dashboard."
+            }
+    except Exception as ex:
+        return {"success": False, "message": f"Browser launch error: {ex}"}
+
+
 @router.get("/login", response_class=HTMLResponse)
 async def login_page():
     return HTMLResponse(content=HTML_PAGE, status_code=status.HTTP_200_OK)
+
 
 @router.get("/api/v1/auth/session")
 async def get_session_info():
@@ -529,73 +711,46 @@ async def get_session_info():
         "in_progress": LOGIN_IN_PROGRESS
     }
 
+
+@router.post("/api/v1/auth/set-cookie")
+async def set_cookie_manually(payload: ManualCookieRequest):
+    raw_val = payload.cookie.strip()
+    if not raw_val:
+        return JSONResponse(
+            content={"success": False, "message": "Cookie string cannot be empty."},
+            status_code=status.HTTP_400_BAD_REQUEST
+        )
+
+    # Check validity against UMS
+    is_valid = await check_auth_status_ums_home(raw_val)
+    if not is_valid:
+        return JSONResponse(
+            content={
+                "success": False,
+                "message": "Cookie verification failed. This session cookie is expired or invalid on UMS."
+            },
+            status_code=status.HTTP_400_BAD_REQUEST
+        )
+
+    set_active_cookie(raw_val)
+    update_env_file(raw_val)
+    return {"success": True, "cookie": raw_val, "message": "Cookie verified and saved!"}
+
+
 @router.post("/api/v1/auth/launch-login")
 async def launch_ums_login_flow():
     global LOGIN_IN_PROGRESS
     if LOGIN_IN_PROGRESS:
         return JSONResponse(
-            content={"success": False, "message": "Login window is already active."},
+            content={"success": False, "message": "Login window is already active. Please complete login in Chrome."},
             status_code=status.HTTP_400_BAD_REQUEST
         )
 
     LOGIN_IN_PROGRESS = True
-    captured_cookie = None
-
     try:
-        async with async_playwright() as p:
-            # Launch system Chrome so Turnstile runs naturally in real Chrome
-            browser = await p.chromium.launch(channel="chrome", headless=False)
-            context = await browser.new_context(viewport={"width": 1024, "height": 768})
-            page = await context.new_page()
-
-            await page.goto("https://ums.lpu.in/lpuums/")
-
-            # Pre-fill registration number and password if available in settings
-            try:
-                if settings.REG_NO:
-                    await page.wait_for_selector("input#txtU", timeout=5000)
-                    await page.fill("input#txtU", settings.REG_NO)
-                if settings.PASSWORD:
-                    pwd_el = await page.query_selector("input[type='password']")
-                    if pwd_el:
-                        await pwd_el.fill(settings.PASSWORD)
-            except Exception:
-                pass
-
-            start_time = time.time()
-            # Wait until user solves Turnstile and UMS redirects to StudentDashboard!
-            while time.time() - start_time < 300:
-                if page.is_closed():
-                    break
-
-                # Login is ONLY complete once redirected to StudentDashboard
-                if "studentdashboard" in page.url.lower():
-                    await asyncio.sleep(1.5)
-                    cookies = await context.cookies()
-                    for c in cookies:
-                        if c["name"] in ("_ga_B0Z6G6GCD8", "ASP.NET_SessionId"):
-                            val = c["value"]
-                            if len(val) >= 20 and not val.startswith("GS2."):
-                                captured_cookie = val
-                                break
-                    if captured_cookie:
-                        break
-
-                await asyncio.sleep(0.5)
-
-            try:
-                await browser.close()
-            except Exception:
-                pass
-
-        if captured_cookie:
-            set_active_cookie(captured_cookie)
-            update_env_file(captured_cookie)
-            return {"success": True, "cookie": captured_cookie}
-        else:
-            return {"success": False, "message": "Login was cancelled or window closed before landing on Student Dashboard."}
-
-    except Exception as e:
-        return {"success": False, "message": str(e)}
+        # Run synchronous playwright worker in a background thread to prevent Windows event loop subprocess issues
+        result = await asyncio.to_thread(_run_sync_login_worker)
+        status_code = status.HTTP_200_OK if result.get("success") else status.HTTP_400_BAD_REQUEST
+        return JSONResponse(content=result, status_code=status_code)
     finally:
         LOGIN_IN_PROGRESS = False

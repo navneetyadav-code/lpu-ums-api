@@ -73,6 +73,7 @@ async def get_user_details(user: user_schema.UserRequests):
 
 async def dependency_verify_cookie_ums_home(user: user_schema.UserRequests):
     from app.Config import settings
+    from fastapi import HTTPException, status
     if not user.cookie:
         user.cookie = get_active_cookie()
     if not user.reg_no:
@@ -83,7 +84,13 @@ async def dependency_verify_cookie_ums_home(user: user_schema.UserRequests):
         user.cookie = format_cookie(user.cookie)
     is_auth = await check_auth_status_ums_home(user.cookie)
     if not is_auth:
-        user.cookie = await login_using_reg_no_ums_home(user)
+        try:
+            user.cookie = await login_using_reg_no_ums_home(user)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="UMS session is invalid or expired. Please visit /login and click 'Launch UMS Login Window' to authenticate."
+            )
     return user
 
 
