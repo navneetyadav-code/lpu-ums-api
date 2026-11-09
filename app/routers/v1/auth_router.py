@@ -288,7 +288,7 @@ HTML_PAGE = """<!DOCTYPE html>
             </div>
             <h1>UMS Live Authenticator</h1>
             <p class="subtitle">
-                Launches an interactive Chrome window to solve the Cloudflare Turnstile verification. Once logged in, your session cookie is captured automatically.
+                Opens the official UMS window to complete the Cloudflare Turnstile verification. As soon as you log in, your active session cookie is captured automatically.
             </p>
         </div>
 
@@ -324,8 +324,6 @@ HTML_PAGE = """<!DOCTYPE html>
     </div>
 
     <script>
-        let isPolling = false;
-
         async function checkSession() {
             try {
                 const res = await fetch('/api/v1/auth/session');
@@ -363,10 +361,10 @@ HTML_PAGE = """<!DOCTYPE html>
             const desc = document.getElementById('statusDesc');
 
             btn.disabled = true;
-            btn.innerHTML = '<span>⏳</span> Opening Chrome Window...';
+            btn.innerHTML = '<span>⏳</span> Chrome is open... Please log in!';
             dot.className = 'status-indicator loading';
             title.textContent = 'Login Window Active';
-            desc.textContent = 'Chrome is open. Complete the Turnstile verification and login!';
+            desc.textContent = 'Please solve the Turnstile checkbox & click Login in the popup!';
 
             try {
                 const res = await fetch('/api/v1/auth/launch-login', { method: 'POST' });
@@ -382,10 +380,10 @@ HTML_PAGE = """<!DOCTYPE html>
                     loadAttendance();
                 } else {
                     dot.className = 'status-indicator';
-                    title.textContent = 'Login Timed Out or Closed';
-                    desc.textContent = result.message || 'Window was closed without completion.';
+                    title.textContent = 'Login Incomplete';
+                    desc.textContent = result.message || 'Window was closed without login.';
                     btn.disabled = false;
-                    btn.innerHTML = '<span>🚀</span> Try Again';
+                    btn.innerHTML = '<span>🚀</span> Launch UMS Login Window';
                 }
             } catch (err) {
                 dot.className = 'status-indicator';
@@ -409,7 +407,7 @@ HTML_PAGE = """<!DOCTYPE html>
                 const res = await fetch('/api/v1/user/attendance', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ reg_no: 'auto', password: 'auto', cookie: '' })
+                    body: JSON.stringify({ reg_no: '', password: '', cookie: '' })
                 });
                 const data = await res.json();
 
@@ -471,7 +469,7 @@ HTML_PAGE = """<!DOCTYPE html>
                 const res = await fetch('/api/v1/user/me', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ reg_no: 'auto', password: 'auto', cookie: '' })
+                    body: JSON.stringify({ reg_no: '', password: '', cookie: '' })
                 });
                 const data = await res.json();
 
@@ -552,29 +550,27 @@ async def launch_ums_login_flow():
 
             await page.goto("https://ums.lpu.in/lpuums/")
 
-            # Pre-fill registration number if available
-            if settings.REG_NO:
-                try:
+            # Pre-fill registration number and password if available in settings
+            try:
+                if settings.REG_NO:
                     await page.wait_for_selector("input#txtU", timeout=5000)
                     await page.fill("input#txtU", settings.REG_NO)
-                except Exception:
-                    pass
+                if settings.PASSWORD:
+                    pwd_el = await page.query_selector("input[type='password']")
+                    if pwd_el:
+                        await pwd_el.fill(settings.PASSWORD)
+            except Exception:
+                pass
 
             start_time = time.time()
-            # Wait up to 3 minutes for user to enter password, solve captcha, and submit
-            while time.time() - start_time < 180:
-                cookies = await context.cookies()
-                for c in cookies:
-                    if c["name"] in ("_ga_B0Z6G6GCD8", "ASP.NET_SessionId"):
-                        val = c["value"]
-                        # Verify that it's a valid session string
-                        if len(val) >= 20 and not val.startswith("GS2."):
-                            captured_cookie = val
-                            break
+            # Wait until user solves Turnstile and UMS redirects to StudentDashboard!
+            while time.time() - start_time < 300:
+                if page.is_closed():
+                    break
 
-                if "StudentDashboard" in page.url or captured_cookie:
-                    # Give it a second to store all cookies
-                    await asyncio.sleep(1)
+                # Login is ONLY complete once redirected to StudentDashboard
+                if "studentdashboard" in page.url.lower():
+                    await asyncio.sleep(1.5)
                     cookies = await context.cookies()
                     for c in cookies:
                         if c["name"] in ("_ga_B0Z6G6GCD8", "ASP.NET_SessionId"):
@@ -585,7 +581,7 @@ async def launch_ums_login_flow():
                     if captured_cookie:
                         break
 
-                await asyncio.sleep(1)
+                await asyncio.sleep(0.5)
 
             try:
                 await browser.close()
@@ -597,7 +593,7 @@ async def launch_ums_login_flow():
             update_env_file(captured_cookie)
             return {"success": True, "cookie": captured_cookie}
         else:
-            return {"success": False, "message": "Login timed out or window was closed before completion."}
+            return {"success": False, "message": "Login was cancelled or window closed before landing on Student Dashboard."}
 
     except Exception as e:
         return {"success": False, "message": str(e)}

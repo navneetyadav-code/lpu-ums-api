@@ -72,8 +72,13 @@ async def get_user_details(user: user_schema.UserRequests):
 
 
 async def dependency_verify_cookie_ums_home(user: user_schema.UserRequests):
+    from app.Config import settings
     if not user.cookie:
         user.cookie = get_active_cookie()
+    if not user.reg_no:
+        user.reg_no = settings.REG_NO or ""
+    if not user.password:
+        user.password = settings.PASSWORD or ""
     if user.cookie:
         user.cookie = format_cookie(user.cookie)
     is_auth = await check_auth_status_ums_home(user.cookie)
