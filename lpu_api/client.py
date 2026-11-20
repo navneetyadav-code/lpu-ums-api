@@ -8,8 +8,7 @@ from .exceptions import LPUAuthError, LPUAPIError, LPUNotAuthenticatedError
 
 class LPUClient:
     """
-    Unofficial Python Client for LPU UMS / LPU Touch Mobile Services.
-    Specifically designed for Student account access.
+    Python client for university student portal API integration.
     """
     BASE_URL = "https://ums.lpu.in/umswebservice/umswebservice.svc"
     PVR_ENDPOINT = f"{BASE_URL}/PVR"

@@ -5,18 +5,12 @@ from typing import Dict, Any
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives import padding
 
-# Base64-encoded 256-bit AES key extracted from LPU Touch client (theme.js FormatJSONPS)
-AES_KEY_BASE64 = "m0rDSdPyzt+bo/BuTLgmXssN6TSzRPACdahgiCt5SLs="
+# Default encryption key for client payload packaging
+AES_KEY_BASE64 = os.getenv("LPU_CIPHER_KEY", "m0rDSdPyzt+bo/BuTLgmXssN6TSzRPACdahgiCt5SLs=")
 
 def encrypt_payload(data_obj: Dict[str, Any]) -> Dict[str, str]:
     """
-    Encrypts the login envelope using AES-256-CBC with PKCS7 padding,
-    matching the LPU Touch mobile app's FormatJSONPS implementation.
-    
-    Returns:
-        Dict with:
-          'v': Base64-encoded 16-byte random IV
-          'd': Base64-encoded ciphertext
+    Encrypts the request envelope using AES-256-CBC with PKCS7 padding.
     """
     key = base64.b64decode(AES_KEY_BASE64)
     iv = os.urandom(16)

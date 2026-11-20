@@ -8,8 +8,8 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lpu_api import LPUClient, LPUAuthError, LPUAPIError
 
 app = FastAPI(
-    title="LPU UMS API (Unofficial)",
-    description="High-performance, Turnstile-free student API microservice for Lovely Professional University.",
+    title="Student Portal API",
+    description="REST microservice wrapper for personal student dashboard automation.",
     version="1.0.0"
 )
 
@@ -47,7 +47,7 @@ def get_client(
 def root():
     return {
         "status": "online",
-        "service": "LPU UMS API (Unofficial)",
+        "service": "Student Portal API",
         "docs": "/docs"
     }
 
