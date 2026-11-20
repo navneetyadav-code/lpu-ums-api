@@ -67,6 +67,9 @@ Interactive documentation is available at `http://localhost:8000/docs`.
 | `/api/v1/student/results` | `GET` | Examination marks distribution |
 | `/api/v1/student/messages` | `GET` | Notices and circulars |
 | `/api/v1/student/rms` | `GET` | Student support inquiries |
+| `/api/v1/student/mess` | `GET` | Mess allotment details and meal permissions |
+| `/api/v1/student/mess/history` | `GET` | History of availed mess meals |
+| `/api/v1/student/mess/scan` | `POST` | Record meal verification against mess counter QR |
 
 ---
 

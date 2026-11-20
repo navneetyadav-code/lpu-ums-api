@@ -119,3 +119,28 @@ def rms(client: LPUClient = Depends(get_client)):
         return client.get_rms_tickets()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+class MessScanRequest(BaseModel):
+    meal_name: str
+    mess_name: str
+
+@app.get("/api/v1/student/mess")
+def mess_info(client: LPUClient = Depends(get_client)):
+    try:
+        return client.get_mess_info()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/v1/student/mess/history")
+def mess_history(client: LPUClient = Depends(get_client)):
+    try:
+        return client.get_mess_history()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/v1/student/mess/scan")
+def mess_scan(req: MessScanRequest, client: LPUClient = Depends(get_client)):
+    try:
+        return client.scan_mess_meal(req.meal_name, req.mess_name)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

@@ -23,6 +23,7 @@ class LPUClient:
         self.password = password
         self.device_id = device_id or str(uuid.uuid4())
         self.access_token: Optional[str] = None
+        self.mobile_jwt: Optional[str] = None
         self.user_type: Optional[str] = None
         self.menus: List[Dict[str, Any]] = []
         self.session = requests.Session()
@@ -206,3 +207,100 @@ class LPUClient:
         """
         self._ensure_authenticated()
         return self.menus
+
+    def _get_mobile_jwt(self) -> str:
+        if self.mobile_jwt:
+            return self.mobile_jwt
+        if not self.user_id or not self.password:
+            raise LPUAuthError("User ID and password required for mobile services token.")
+
+        url = "https://mobileapi.lpu.in/security/createToken"
+        headers = {
+            "Origin": "http://localhost",
+            "Content-Type": "application/json",
+            "User-Agent": self.DEFAULT_HEADERS["User-Agent"]
+        }
+        body = {"userName": self.user_id, "password": self.password}
+        try:
+            res = requests.post(url, json=body, headers=headers, timeout=10)
+            data = res.json()
+            if data.get("status") and "token" in data:
+                self.mobile_jwt = data["token"]
+                return self.mobile_jwt
+            raise LPUAuthError(data.get("message", "Failed to retrieve mobile service token."))
+        except requests.RequestException as e:
+            raise LPUAPIError(f"Network error retrieving mobile service token: {e}")
+
+    def get_mess_info(self) -> Dict[str, Any]:
+        """
+        Fetches student mess allotment details, mess name, and meal permissions (BreakFast, Lunch, Tea, Dinner).
+        """
+        jwt = self._get_mobile_jwt()
+        headers = {
+            "Authorization": f"Bearer {jwt}",
+            "Origin": "http://localhost",
+            "Accept": "application/json",
+            "User-Agent": self.DEFAULT_HEADERS["User-Agent"]
+        }
+        url = "https://mobileapi.lpu.in/api/Mess/GetMeals"
+        try:
+            res = requests.get(url, headers=headers, timeout=10)
+        except requests.RequestException as e:
+            raise LPUAPIError(f"Network error fetching mess info: {e}")
+
+        if res.status_code != 200:
+            raise LPUAPIError(f"Mess info request returned HTTP {res.status_code}: {res.text}")
+        return res.json()
+
+    def get_mess_history(self) -> Dict[str, Any]:
+        """
+        Fetches student history of availed mess meals.
+        """
+        jwt = self._get_mobile_jwt()
+        headers = {
+            "Authorization": f"Bearer {jwt}",
+            "Origin": "http://localhost",
+            "Accept": "application/json",
+            "User-Agent": self.DEFAULT_HEADERS["User-Agent"]
+        }
+        url = "https://mobileapi.lpu.in/api/Mess/Log"
+        try:
+            res = requests.get(url, headers=headers, timeout=10)
+        except requests.RequestException as e:
+            raise LPUAPIError(f"Network error fetching mess history: {e}")
+
+        if res.status_code != 200:
+            raise LPUAPIError(f"Mess history request returned HTTP {res.status_code}: {res.text}")
+        return res.json()
+
+    def scan_mess_meal(self, meal_name: str, mess_name: str) -> Dict[str, Any]:
+        """
+        Validates and records meal scan against mess counter QR code.
+        Args:
+            meal_name: One of 'BreakFast', 'Lunch', 'Dinner', 'Tea'
+            mess_name: Scanned string from mess counter QR code (e.g. 'Mess BH-3')
+        Returns:
+            Verification dictionary with meal date, time, status, color code, and verification code.
+        """
+        jwt = self._get_mobile_jwt()
+        headers = {
+            "Authorization": f"Bearer {jwt}",
+            "Origin": "http://localhost",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": self.DEFAULT_HEADERS["User-Agent"]
+        }
+        url = "https://mobileapi.lpu.in/api/Mess/MessResponseQR"
+        payload = {
+            "MealName": meal_name,
+            "MessName": mess_name,
+            "DeviceId": self.device_id
+        }
+        try:
+            res = requests.post(url, json=payload, headers=headers, timeout=10)
+        except requests.RequestException as e:
+            raise LPUAPIError(f"Network error submitting mess scan: {e}")
+
+        if res.status_code != 200:
+            raise LPUAPIError(f"Mess scan request returned HTTP {res.status_code}: {res.text}")
+        return res.json()
