@@ -1,19 +1,42 @@
-__pycache__
-misc
-*.html
-summary.json
-dep
-*.zip
-venv
-.env.production
-.env.docker
+# Environment variables & secrets
 .env
+.env.local
+*.env
 
-encrption.js
-encryption.py
-decryption.js
-check_test.py
-start.bat
-.pytest_cache
-.python-version
-.vscode
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db

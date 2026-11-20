@@ -1,0 +1,209 @@
+import json
+import uuid
+from typing import Dict, Any, List, Optional
+import requests
+
+from .crypto import encrypt_payload
+from .exceptions import LPUAuthError, LPUAPIError, LPUNotAuthenticatedError
+
+class LPUClient:
+    """
+    Unofficial Python Client for LPU UMS / LPU Touch Mobile Services.
+    Specifically designed for Student account access.
+    """
+    BASE_URL = "https://ums.lpu.in/umswebservice/umswebservice.svc"
+    PVR_ENDPOINT = f"{BASE_URL}/PVR"
+
+    DEFAULT_HEADERS = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+        "Accept": "application/json"
+    }
+
+    def __init__(self, user_id: Optional[str] = None, password: Optional[str] = None, device_id: Optional[str] = None):
+        self.user_id = user_id
+        self.password = password
+        self.device_id = device_id or str(uuid.uuid4())
+        self.access_token: Optional[str] = None
+        self.user_type: Optional[str] = None
+        self.menus: List[Dict[str, Any]] = []
+        self.session = requests.Session()
+        self.session.headers.update(self.DEFAULT_HEADERS)
+
+        if self.user_id and self.password:
+            self.login(self.user_id, self.password)
+
+    def _ensure_authenticated(self):
+        if not self.access_token or not self.user_id:
+            raise LPUNotAuthenticatedError("Client is not authenticated. Call login() first.")
+
+    def login(self, user_id: Optional[str] = None, password: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Authenticates against the PVR endpoint using AES-256-CBC encrypted payload.
+        Sets access_token, user_type, and returns the authentication summary.
+        """
+        if user_id:
+            self.user_id = user_id
+        if password:
+            self.password = password
+
+        if not self.user_id or not self.password:
+            raise LPUAuthError("Both user_id and password are required to login.")
+
+        body = {
+            "UserId": self.user_id,
+            "password": self.password,
+            "Identity": "aphone",
+            "DeviceId": self.device_id,
+            "PlayerId": "vbnxvcjhvbvcgghgjhgjhdddddjhgjf"
+        }
+
+        encrypted_payload = encrypt_payload(body)
+        headers = {**self.DEFAULT_HEADERS, "Content-Type": "application/json"}
+
+        try:
+            response = self.session.post(self.PVR_ENDPOINT, json=encrypted_payload, headers=headers, timeout=15)
+        except requests.RequestException as e:
+            raise LPUAPIError(f"Network error during authentication: {e}")
+
+        if response.status_code != 200:
+            raise LPUAuthError(f"Authentication request returned HTTP {response.status_code}: {response.text}")
+
+        try:
+            data = response.json()
+        except ValueError:
+            raise LPUAPIError(f"Invalid JSON returned by auth endpoint: {response.text}")
+
+        if "PVRResult" not in data:
+            raise LPUAuthError(f"Unexpected response structure: {data}")
+
+        pvr_list = json.loads(data["PVRResult"])
+        if not pvr_list:
+            raise LPUAuthError("Authentication returned empty result list.")
+
+        first_item = pvr_list[0]
+        token = first_item.get("AccessToken")
+        user_type = first_item.get("UserType")
+        menu_text = first_item.get("MenuText")
+
+        if not token:
+            error_msg = menu_text or "Authentication failed (invalid credentials)."
+            raise LPUAuthError(error_msg)
+
+        self.access_token = token
+        self.user_type = user_type
+        self.menus = pvr_list
+
+        return {
+            "success": True,
+            "user_id": self.user_id,
+            "user_type": self.user_type,
+            "access_token": self.access_token,
+            "device_id": self.device_id,
+            "authorized_services_count": len(self.menus)
+        }
+
+    def _get(self, endpoint_path: str) -> Any:
+        self._ensure_authenticated()
+        url = f"{self.BASE_URL}/{endpoint_path.lstrip('/')}"
+        try:
+            response = self.session.get(url, timeout=15)
+        except requests.RequestException as e:
+            raise LPUAPIError(f"Network error querying {endpoint_path}: {e}")
+
+        if response.status_code != 200:
+            raise LPUAPIError(f"API endpoint {endpoint_path} returned HTTP {response.status_code}: {response.text}")
+
+        try:
+            return response.json()
+        except ValueError:
+            raise LPUAPIError(f"Endpoint {endpoint_path} returned non-JSON response: {response.text}")
+
+    def get_profile(self) -> Dict[str, Any]:
+        """
+        Retrieves complete student profile including Personal, Academic, and Hostel details.
+        """
+        self._ensure_authenticated()
+        raw = self._get(f"Profile/{self.access_token}/{self.device_id}/{self.user_id}")
+        
+        # Organize into structured dictionary
+        result: Dict[str, Any] = {"raw": raw}
+        for section in raw:
+            header = section.get("Header")
+            values = {item["Title"]: item["Value"] for item in section.get("Values", []) if "Title" in item}
+            if header == "Basic":
+                result["personal"] = values
+            elif header == "Academic Details":
+                result["academic"] = values
+            elif header == "Hostel Details":
+                result["hostel"] = values
+        return result
+
+    def get_dashboard_summary(self) -> Dict[str, Any]:
+        """
+        Retrieves student dashboard overview: aggregate attendance %, today's lecture schedule,
+        pending assignment count, account balance, and base64 student photo.
+        """
+        self._ensure_authenticated()
+        raw = self._get(f"StudentBasicInfoForService/{self.user_id}/{self.access_token}/{self.device_id}/0/0")
+        item = raw[0] if isinstance(raw, list) and raw else raw
+        return {
+            "registration_number": item.get("RegisterationNumber") or self.user_id,
+            "name": item.get("Name"),
+            "aggregate_attendance": item.get("AggAttendance"),
+            "current_balance": item.get("CurrentBalance"),
+            "pending_assignments": item.get("AssignmentCount"),
+            "messages_count": item.get("MyMessagesCount"),
+            "student_status": item.get("StudentStatus"),
+            "today_timetable": item.get("TimeTable", []),
+            "photo_base64": item.get("Picture"),
+            "raw": item
+        }
+
+    def get_attendance(self) -> List[Dict[str, Any]]:
+        """
+        Retrieves detailed course-by-course attendance (delivered, attended, duty leaves, percentage, faculty, room).
+        """
+        self._ensure_authenticated()
+        return self._get(f"StudentAttendanceForServiceNew/{self.user_id}/{self.access_token}/{self.device_id}")
+
+    def get_timetable(self) -> List[Dict[str, Any]]:
+        """
+        Retrieves full weekly class schedule (days, slots, room numbers, courses).
+        """
+        self._ensure_authenticated()
+        return self._get(f"StudentTimeTableForService/{self.user_id}/{self.access_token}/{self.device_id}")
+
+    def get_ca_marks(self) -> List[Dict[str, Any]]:
+        """
+        Retrieves Continuous Assessment (CA) task marks, homework assignments, evaluations, and submission guide links.
+        """
+        self._ensure_authenticated()
+        return self._get(f"GetStudentAcademicTaskMarks/{self.access_token}/{self.device_id}/{self.user_id}")
+
+    def get_results(self) -> List[Dict[str, Any]]:
+        """
+        Retrieves semester examination results, grade distributions, and attendance marks weightage.
+        """
+        self._ensure_authenticated()
+        return self._get(f"StudentResultMarksForService/{self.user_id}/{self.access_token}/{self.device_id}")
+
+    def get_messages(self) -> List[Dict[str, Any]]:
+        """
+        Retrieves official circulars, messages, and faculty announcements.
+        """
+        self._ensure_authenticated()
+        return self._get(f"StudentMyMessagesForService/{self.user_id}/{self.access_token}/{self.device_id}")
+
+    def get_rms_tickets(self) -> List[Dict[str, Any]]:
+        """
+        Retrieves Relationship Management System (RMS) student queries, tickets, and resolution updates.
+        """
+        self._ensure_authenticated()
+        return self._get(f"GetRMSViewResponseForService/{self.user_id}/{self.access_token}/{self.device_id}")
+
+    def get_services(self) -> List[Dict[str, Any]]:
+        """
+        Returns all authorized service routes granted for the student account.
+        """
+        self._ensure_authenticated()
+        return self.menus
